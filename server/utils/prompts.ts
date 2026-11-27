@@ -22,6 +22,7 @@ const SUMMARY_SCHEMA = {
 
 // Reads the repo once when an app is connected. The write scan runs here, so the agent only reads.
 export function startConnect(app: AppConfig) {
+  if (!app.repo) return startConnectLive(app)
   let writes = ''
   try { writes = execFileSync('node', [join(SKILL, 'scripts/repo-writes.cjs'), app.repo], { encoding: 'utf8', maxBuffer: 4e6 }) } catch (e: any) { writes = `(scan failed: ${e.message})` }
   setUpRecorder(app.slug)
@@ -52,6 +53,31 @@ ${writes}`
   })
 }
 
+// A live site connected without its code: learned from its public pages. Saves are found later, page by page,
+// when filming blocks them.
+function startConnectLive(app: AppConfig) {
+  setUpRecorder(app.slug)
+  const prompt = `${app.site} is a live web app. Someone will film narrated how-to videos of it, driving a browser and faking every save so real data never changes. There is no code to read: learn it from its pages. For the home page, the sign-in page and any page they link to inside the app, run
+  node ${SKILL}/scripts/probe.cjs ${appDir(app.slug)} <full page address> ${appDir(app.slug)}/out/probe.png
+It prints the page's buttons, labels and headings, and blocks every save. Run nothing else. Report:
+- name: the product's name as its users see it (from the page title or branding).
+- framework: the framework if the pages make it plain, else "".
+- clientRendered: true when the pages load their data in the browser (an app shell, data after load), false when the data is already in the HTML.
+- signIn: how users sign in, in one plain sentence (for example "Emailed 6-digit code, no password").
+- signedInUrl: a JavaScript regex source matching the site's URL once signed in (for example "/albums"); your best guess from the links.
+- pages: the app's page routes you found, as paths.
+- saves: [] (they are found while filming).`
+  return runClaude(key(app.slug), 'connect', prompt, {
+    cwd: appDir(app.slug), schema: SUMMARY_SCHEMA, readOnly: true, env: guideEnv(app), tools: ['Read', 'Bash(node:*)'],
+    onDone: (out) => {
+      if (!out || !Array.isArray(out.pages)) throw new Error('The site could not be read')
+      const { name, build, serve, ...summary } = out
+      const current = readApp(app.slug)
+      writeApp({ ...current, ...(typeof name === 'string' && name.trim() ? { name: name.trim().slice(0, 60) } : {}), summary: { ...summary, saves: [] } })
+    },
+  })
+}
+
 // Each app folder is a howto-video skill project; Playwright is installed in the background.
 function setUpRecorder(slug: string) {
   const dir = appDir(slug)
@@ -69,8 +95,7 @@ const guideEnv = (app: AppConfig) => ({ GUIDE_PROFILE: profileDir(app.slug), get
 
 const shared = (app: AppConfig, guide: string) => `You make how-to videos with the howto-video skill. Read ${SKILL}/SKILL.md now and follow it.
 - Project folder: this directory. It is already a skill project for this app.
-- App code: ${app.repo}
-- Site to film: ${app.site}${app.mode === 'local' ? ' (the app running on this Mac from the code above; the studio has started it, so do not start or stop it yourself)' : ''}
+${app.repo ? `- App code: ${app.repo}\n` : '- There is no app code: learn everything from the live pages.\n'}- Site to film: ${app.site}${app.mode === 'local' ? ' (the app running on this Mac from the code above; the studio has started it, so do not start or stop it yourself)' : ''}
 ${app.mode === 'local' ? `- The app's port changes on every run. GUIDE_SITE in your environment holds this run's address: takes.cjs must read it (const APP = process.env.GUIDE_SITE || '${app.site}'), and blockWrites must match any localhost port. Never write a fixed port into takes.cjs or the script.\n` : ''}- GUIDE_PROFILE is already set in your environment to ${profileDir(app.slug)}, so run the skill's scripts without prefixing it. Keep that folder: it holds the saved sign-in; never delete it.
 - Video: ${guide}
 - Nobody can answer questions during this run. Decide sensibly, and write anything the person should know to scripts/${guide}/notes.md.
@@ -89,7 +114,7 @@ const OUTLINE_SCHEMA = {
 // Reading only, so it is quick and needs no running app.
 export function startOutline(app: AppConfig, guide: string, task: string) {
   const s = app.summary
-  const prompt = `Someone wants a short narrated how-to video of ${app.name}, the web app in this repository. Their request: "${task}"
+  const prompt = `Someone wants a short narrated how-to video of ${app.name}, ${app.repo ? 'the web app in this repository' : `the web app at ${app.site}`}. Their request: "${task}"
 ${s ? `Pages: ${s.pages.join(', ')}. Sign-in: ${s.signIn}.` : ''}
 ${isLive(app) ? `${liveFirst(app)} Run nothing else.` : 'Read the code (do not run anything).'} Then plan the video. A video shows one task, 30 to 60 seconds, for someone who is not technical.
 - clear: true when the request names one task and who it is for. Then return exactly one angle.
@@ -100,7 +125,7 @@ Each angle:
 - after: what they can do after watching, in one short sentence.
 - steps: what happens on screen, one short line each, 4 to 10 lines, in the app's own words${isLive(app) ? ' as the live pages show them' : ''}. The first step already does something; never open on a page where nothing happens. Every step that says "click X" really clicks X. When the video switches to another person's view, that step says whose view it is and how it looks different. The last step shows the result from the other side (what the customer, recipient or teammate sees).`
   return runClaude(key(app.slug, guide), 'plan', prompt, {
-    cwd: app.repo, schema: OUTLINE_SCHEMA, readOnly: true,
+    cwd: app.repo || appDir(app.slug), schema: OUTLINE_SCHEMA, readOnly: true,
     // A live site is read from its pages, so the outline may run the probe and nothing else.
     ...(isLive(app) ? { env: guideEnv(app), tools: ['Read', 'Glob', 'Grep', 'Bash(node:*)'] } : {}),
     onDone: (out) => {
@@ -125,14 +150,14 @@ ${a.steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}`
 const isLive = (app: AppConfig) => app.mode !== 'local'
 const liveFirst = (app: AppConfig) => `The app is live at ${app.site}. Learn its screens from the live pages, not the code: for each page this task shows, run
   node ${SKILL}/scripts/probe.cjs ${appDir(app.slug)} <full page address> ${appDir(app.slug)}/out/probe.png
-It prints the page's buttons, labels and headings as the site has them, signed in with the saved session, and blocks every save. Read the code only for what a page can't show: what a save does, a guard, a confirm dialog, a field that is required.`
+It prints the page's buttons, labels and headings as the site has them, signed in with the saved session, and blocks every save. ${app.repo ? "Read the code only for what a page can't show: what a save does, a guard, a confirm dialog, a field that is required." : 'There is no code to read.'}`
 
 // Writing and changing a script: no voice, no filming, and no skill manual.
 const scriptBrief = (app: AppConfig, guide: string) => {
   const s = app.summary
   const saves = s?.saves.map(x => `${x.method} ${x.route}: ${x.what}${x.oneWay ? ' (one-way)' : ''}`).join('; ')
-  return `You write scripts for short narrated how-to videos of ${app.name}, a web app. Its code is in ${app.repo}; read only the files this task needs.
-${s ? `What reading the code found: ${s.framework}. Sign-in: ${s.signIn}. Pages: ${s.pages.join(', ')}.${saves ? ` Saves: ${saves}.` : ''}\n` : ''}${isLive(app) ? `${liveFirst(app)}\n` : ''}The video project is ${appDir(app.slug)}. The script for this video is ${appDir(app.slug)}/scripts/${guide}/script.md, and its notes are ${appDir(app.slug)}/scripts/${guide}/notes.md. Write only these two files, at these exact paths; never write inside the app's code.
+  return `You write scripts for short narrated how-to videos of ${app.name}, a web app. ${app.repo ? `Its code is in ${app.repo}; read only the files this task needs.` : `It is live at ${app.site}; there is no code to read.`}
+${s ? `What reading the ${app.repo ? 'code' : 'site'} found: ${s.framework}. Sign-in: ${s.signIn}. Pages: ${s.pages.join(', ')}.${saves ? ` Saves: ${saves}.` : ''}\n` : ''}${isLive(app) ? `${liveFirst(app)}\n` : ''}The video project is ${appDir(app.slug)}. The script for this video is ${appDir(app.slug)}/scripts/${guide}/script.md, and its notes are ${appDir(app.slug)}/scripts/${guide}/notes.md. Write only these two files, at these exact paths; never write inside the app's code.
 ${isLive(app) ? 'Do not make the voice or film.' : 'Do not start the app, open a browser, make the voice or film.'} Nobody can answer questions during this run.
 
 The script format: a heading "# ${app.name} / <task, short>", a line on who watches and what they can do after, "## Setup needed" and "## Watch out" lists, then "## Script" with this table. Each row is one line of the video; the last cell is both the voice and the caption, so never put "|" in it.
@@ -179,7 +204,7 @@ export function startFakes(app: AppConfig, guide: string, then?: () => void) {
 
 Prepare the invented data this video needs, before anyone films it. Do not build the take and do not film.
 1. Read ${dir}/scripts/${guide}/script.md and its notes.md, and ${dir}/takes.cjs. takes.cjs holds what the whole app needs: site, blockWrites and hooks; hooks.setup answers the app's requests with invented data (often from a fixtures file). If takes.cjs has no hooks yet, write them now, following "Build the take live" and "Write the takes from the repository" in section 4 of the skill.
-2. ${isLive(app) ? `List every request the pages in this video make (reads) and every save its steps make from the live pages themselves: open them with drive.cjs (step 3), which prints REQUESTS NOT ANSWERED and BLOCKED WRITES. Search the code only for what a save must return when the page doesn't show it.` : `From the app's code, list every request the pages in this video make (reads) and every save its steps make.`} For each one hooks.setup does not answer yet, add an answer that tells this video's story with the same invented people and records the app already uses. A save must return what the client expects and change the state the next reads show (a card that moves, a status that changes). Keep other videos working.
+2. ${isLive(app) ? `List every request the pages in this video make (reads) and every save its steps make from the live pages themselves: open them with drive.cjs (step 3), which prints REQUESTS NOT ANSWERED and BLOCKED WRITES. ${app.repo ? "Search the code only for what a save must return when the page doesn't show it." : 'There is no code: shape each answer like the real reads the page makes, and a save answer like the record it changes.'}` : `From the app's code, list every request the pages in this video make (reads) and every save its steps make.`} For each one hooks.setup does not answer yet, add an answer that tells this video's story with the same invented people and records the app already uses. A save must return what the client expects and change the state the next reads show (a card that moves, a status that changes). Keep other videos working.
 3. Check the reads: run node ${SKILL}/scripts/drive.cjs ${dir} ${guide} start, then open each page the video shows (drive.cjs open /path). Each answer lists REQUESTS NOT ANSWERED; fix hooks until none are left for this video's pages. Then drive.cjs stop.
 4. Write what you faked, briefly, at the end of ${dir}/scripts/${guide}/notes.md under "## Faked data".`
   return runClaude(key(app.slug, guide), 'fakes', prompt, {

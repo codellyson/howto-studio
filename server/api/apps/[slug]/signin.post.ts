@@ -18,13 +18,22 @@ export default defineEventHandler((event) => {
   ;(async () => {
     try { await ensureLocal(app, say) } catch (e: any) { return end({ state: 'error', error: `${e.message}.` }) }
     say('Sign in in the window that opened')
-    const child = spawn('node', [join(SKILL, 'scripts/login.cjs'), appDir(app.slug), app.site, pattern], { env: { ...process.env, GUIDE_PROFILE: profileDir(app.slug) }, stdio: 'ignore' })
+    const child = spawn('node', [join(SKILL, 'scripts/login.cjs'), appDir(app.slug), app.site, pattern], { env: { ...process.env, GUIDE_PROFILE: profileDir(app.slug) }, stdio: ['ignore', 'pipe', 'ignore'] })
+    let out = ''
+    child.stdout.on('data', (d) => { out += d })
     job.pid = child.pid
     jobs.save(k, job)
     child.on('error', e => end({ state: 'error', error: e.message }))
     child.on('close', (code) => {
       if (job.state === 'error') return
-      if (code === 0) writeApp({ ...readApp(app.slug), signedIn: true })
+      if (code === 0) {
+        const current = readApp(app.slug)
+        // Without code, whether reads can be faked is only known from the signed-in page itself.
+        const reads = out.match(/READS (\d+)/)
+        const measured = !current.repo && current.summary && reads ? { summary: { ...current.summary, clientRendered: Number(reads[1]) > 0, checked: true } } : {}
+        if (measured.summary) say(measured.summary.clientRendered ? 'The signed-in page loads its data in the browser: safe to film' : 'The signed-in page has its data in the HTML: film from a test record')
+        writeApp({ ...current, signedIn: true, ...measured })
+      }
       end(code === 0 ? { state: 'done' } : { state: 'error', error: 'The window closed before sign-in finished' })
     })
   })()

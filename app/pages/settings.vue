@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { PhCode, PhDesktop, PhFolderOpen, PhGlobeSimple, PhTerminal, PhLockSimple, PhTrash, PhWaveform, PhCheck, PhSpeakerHigh, PhX } from '@phosphor-icons/vue'
 
-type App = { slug: string, name: string, repo: string, site: string, mode?: 'live' | 'local', start?: string, build?: string, serve?: string, voice: string, say?: Record<string, string>, fakeSaves: boolean, signedIn?: boolean, summary?: { signIn: string } }
+type App = { slug: string, name: string, repo: string, site: string, mode?: 'live' | 'local', start?: string, build?: string, serve?: string, voice: string, say?: Record<string, string>, fakeSaves: boolean, signedIn?: boolean, summary?: { signIn: string, clientRendered?: boolean, checked?: boolean } }
 
 const route = useRoute()
 const apps = ref<App[] | null>(null)
@@ -16,7 +16,7 @@ const confirmRemove = ref(false)
 const fields = computed(() => (current.value?.mode === 'local' ? ['repo', 'build', 'serve', 'start', 'site'] : ['repo', 'site']) as Field[])
 const LABELS = computed(() => ({ repo: 'Code folder', build: 'Production build', serve: 'Serve the build (on {port})', start: 'Dev command, used when there is no build', site: current.value?.mode === 'local' ? 'Address on this Mac' : 'Site to film' }))
 const ICONS = computed(() => ({ repo: PhCode, build: PhTerminal, serve: PhTerminal, start: PhTerminal, site: current.value?.mode === 'local' ? PhDesktop : PhGlobeSimple }))
-const EMPTY: Partial<Record<Field, string>> = { build: 'Not set. The dev server is filmed instead.', serve: 'Not set. The dev server is filmed instead.' }
+const EMPTY: Partial<Record<Field, string>> = { repo: 'None. Videos are planned from the live pages.', build: 'Not set. The dev server is filmed instead.', serve: 'Not set. The dev server is filmed instead.' }
 const VOICES = ['Heart', 'Bella', 'Emma', 'Michael', 'George', 'Adam']
 
 async function load() {
@@ -141,7 +141,7 @@ async function remove() {
           <PhLockSimple :size="16" class="flex-none" />
           <div class="flex min-w-0 flex-1 flex-col">
             <span>Sign-in</span>
-            <span class="text-[13px] text-muted">{{ signin?.state === 'working' ? (signin.steps?.at(-1)?.startsWith('Starting') ? `${signin.steps.at(-1)}…` : 'A browser window is open. Sign in there.') : current.signedIn ? 'Signed in. The session is kept for filming.' : `Not signed in. ${current.summary?.signIn ?? ''} Needed only for videos behind the sign-in.` }}</span>
+            <span class="text-[13px] text-muted">{{ signin?.state === 'working' ? (signin.steps?.at(-1)?.startsWith('Starting') ? `${signin.steps.at(-1)}…` : 'A browser window is open. Sign in there.') : current.signedIn ? `Signed in. The session is kept for filming.${!current.repo && current.summary?.checked ? (current.summary.clientRendered ? ' Its pages load their data in the browser, so demo data replaces it.' : ' Its pages have their data in the HTML: film from a test record.') : ''}` : `Not signed in. ${current.summary?.signIn ?? ''} Needed only for videos behind the sign-in.` }}</span>
           </div>
           <span v-if="current.signedIn && signin?.state !== 'working'" class="pill" aria-label="Signed in"><PhCheck :size="14" /></span>
           <button type="button" class="btn btn-secondary" :disabled="signin?.state === 'working'" @click="signIn">{{ current.signedIn ? 'Sign in again' : 'Sign in' }}</button>
