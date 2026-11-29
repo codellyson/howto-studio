@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 process.env.STUDIO_HOME = mkdtempSync(join(tmpdir(), 'studio-test-'))
-const { readScript, setLineVoice, appDir, slugify, videoStatus, jobs, HOME } = await import('../server/utils/studio.ts')
+const { readScript, setLineVoice, appDir, slugify, videoStatus, jobs, HOME, stepText, stepWords } = await import('../server/utils/studio.ts')
 
 const SCRIPT = `# Smalbum / Review and approve your album
 
@@ -64,4 +64,16 @@ test('a job another studio already finished is not marked as interrupted', async
 test('slugs are safe folder names', () => {
   assert.equal(slugify('  How a client approves!! '), 'how-a-client-approves')
   assert.equal(slugify('***'), 'item')
+})
+
+test('drive.cjs steps read as plain actions', () => {
+  assert.equal(stepText(`GUIDE_PROFILE=/tmp/p node drive.cjs . g do L03 '{"click":{"role":"button","name":"Save"}}' 2>&1 | tail -40`), 'click “Save”')
+  assert.equal(stepText(`node drive.cjs . g do L04 "{\\"type\\":{\\"label\\":\\"Email\\"},\\"text\\":\\"a@b.c\\"}"`), 'type in “Email”')
+  assert.equal(stepText(`node drive.cjs . g do L05 '{"click":{"text":"/new post/i"}}'`), 'click “new post”')
+  assert.equal(stepText('node drive.cjs . g look'), null)
+})
+
+test('a step saved by drive.cjs reads the same as one being tried', () => {
+  assert.equal(stepWords({ click: { role: 'link', name: 'all posts' } }), 'click “all posts”')
+  assert.equal(stepWords(null), null)
 })

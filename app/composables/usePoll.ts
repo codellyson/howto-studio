@@ -1,5 +1,5 @@
-// Fetches a JSON endpoint, then keeps refreshing it while `active` says work is running.
-export function usePoll<T>(url: () => string, active: (data: T | null) => boolean, ms = 1200) {
+// Fetches a JSON endpoint, then keeps refreshing it while `active` says work is running, and every `idleMs` otherwise.
+export function usePoll<T>(url: () => string, active: (data: T | null) => boolean, ms = 1200, idleMs = 0) {
   const data = ref<T | null>(null) as Ref<T | null>
   const error = ref('')
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -13,7 +13,9 @@ export function usePoll<T>(url: () => string, active: (data: T | null) => boolea
     } catch (e: any) {
       error.value = e?.data?.statusMessage || e?.message || 'Could not load'
     }
-    if (!stopped && active(data.value)) timer = setTimeout(load, ms)
+    if (stopped) return
+    if (active(data.value)) timer = setTimeout(load, ms)
+    else if (idleMs) timer = setTimeout(load, idleMs)
   }
 
   onMounted(load)

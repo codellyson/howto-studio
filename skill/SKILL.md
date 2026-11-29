@@ -173,6 +173,7 @@ node $SKILL/scripts/drive.cjs <project> <guide> stop
 
 - Pick targets by role and name from the printed page, the way a person reads it. Scope with `"in"` when the same name appears twice (a sidebar and the page). Hidden copies are skipped automatically.
 - End each line that changes the page with a `wait` for what should appear, so filming never races the app.
+- Never target anything that changes between runs: dates and times ("Sat 28 Nov", "2 hours ago", "Today" as a date heading), counts ("5 posts ready"), or generated ids. A take filmed tomorrow must still find every target. Wait for a stable heading, label or region instead, or match only the stable part with a pattern (`"/^support and agents/"`). `drive.cjs` warns when a target looks like one of these.
 - Add `sleep` steps where the voice should name something before the cursor gets there, and set `warm` in take.json to pages worth loading once off camera.
 - `check` replays the whole take in a fresh browser. Run it, then `stop`, before filming: the driver uses a copy of the signed-in profile.
 - When filming, a target that no longer matches is repaired (first by its visible text, then by a quick model call against the page), saved into take.json, and the take stops at that line so it is filmed again cleanly with `--from`.

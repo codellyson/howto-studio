@@ -459,6 +459,28 @@ export function runClaude(k: string, kind: Job['kind'], prompt: string | (() => 
   }
 }
 
+// A drive.cjs step as a person would say it: click “Save”, type in “Email”, go to /hub.
+export function stepText(cmd: string): string | null {
+  const m = cmd.match(/'(\{.*\})'/) ?? cmd.match(/"(\{.*\})"/)
+  try { return stepWords(JSON.parse(m![1]!.replace(/\\"/g, '"'))) } catch { return null }
+}
+export function stepWords(s: any): string | null {
+  if (!s || typeof s !== 'object') return null
+  const t = (T: any): string => !T ? '' : T.name ?? T.text ?? T.label ?? T.placeholder ?? T.css ?? (T.role ? `the ${T.role}` : '')
+  const q = (T: any) => `“${String(t(T)).replace(/^\/(.*)\/[a-z]*$/, '$1').slice(0, 40)}”`
+  if (s.click) return `click ${q(s.click)}`
+  if (s.hover) return `point at ${q(s.hover)}`
+  if (s.type) return `type in ${q(s.type)}`
+  if (s.pick || s.paste) return `add a file to ${q(s.pick ?? s.paste)}`
+  if (s.wait) return `wait for ${q(s.wait)}`
+  if (s.scroll) return `scroll to ${q(s.scroll)}`
+  if (s.press) return `press ${s.press}`
+  if (s.goto) return `go to ${s.goto}`
+  if (s.sleep) return 'pause'
+  if (s.hook) return `prepare ${s.hook}`
+  return null
+}
+
 function describe(name: string, i: any): string | null {
   const file = (p = '') => basename(String(p))
   if (name === 'Read') return `Reading ${file(i.file_path)}`
@@ -474,11 +496,19 @@ function describe(name: string, i: any): string | null {
   if (cmd.includes('check.cjs')) return 'Checking the script'
   if (cmd.includes('drive.cjs')) {
     const m = cmd.match(/drive\.cjs\s+\S+\s+\S+\s+(\w+)(?:\s+(L\d+))?/)
+    const act = (m?.[1] === 'do' || m?.[1] === 'before') && stepText(cmd)
+    if (act && m?.[2]) return `Line ${m[2].slice(1).replace(/^0/, '')}${m[1] === 'before' ? ', before it' : ''}: ${act}`
+    const to = m?.[1] === 'open' && cmd.match(/\bopen\s+['"]?(\/[^\s'"]*)/)
+    if (to) return `Opening ${to[1]}`
     const what: Record<string, string> = { start: 'Opening the app', open: 'Opening the first page', do: 'Trying a step', before: 'Preparing a line', check: 'Running the whole take', look: 'Looking at the page', stop: 'Closing the browser', undo: 'Dropping a step' }
     return m ? `${what[m[1]!] ?? 'Building the take'}${m[2] ? ` in line ${m[2].slice(1).replace(/^0/, '')}` : ''}` : 'Building the take'
   }
   if (cmd.includes('repo-writes.cjs')) return 'Listing what the app saves'
   if (/pnpm (add|install)|playwright install/.test(cmd)) return 'Setting up the recorder'
   if (cmd.startsWith('curl')) return 'Checking the real data is unchanged'
-  return i.description ? String(i.description) : 'Running a command'
+  if (i.description) return String(i.description)
+  // No description: name the program, past any GUIDE_PROFILE=… prefix and cd.
+  const words = cmd.replace(/^(\s*(\w+=\S+|cd \S+ &&)\s*)+/, '').split(/\s+/)
+  const script = words.find(w => /\.(cjs|mjs|js|py|sh)$/.test(w))
+  return `Running ${script ? basename(script) : words.slice(0, 2).join(' ').slice(0, 40)}`
 }

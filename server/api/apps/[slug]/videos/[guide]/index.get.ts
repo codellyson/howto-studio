@@ -1,5 +1,18 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
+
+// The browser picture drive.cjs saved during this job, and the step it shows.
+function liveView(slug: string, guide: string) {
+  const f = join(appDir(slug), 'out', `${guide}-live.jpg`)
+  const t = existsSync(f) ? statSync(f).mtimeMs : 0
+  const j = jobs.get(key(slug, guide))
+  if (j?.state !== 'working' || t <= (j.started ?? 0)) return null
+  let at: { line?: string | null, step?: object | null } = {}
+  try { at = JSON.parse(readFileSync(join(appDir(slug), 'out', `${guide}-live.json`), 'utf8')) } catch {}
+  const words = stepWords(at.step)
+  const line = /^L\d+$/.test(at.line ?? '') ? `Line ${at.line!.slice(1).replace(/^0/, '')}` : ''
+  return { t: Math.round(t), note: [line, words].filter(Boolean).join(': ') || null }
+}
 
 export default defineEventHandler((event) => {
   const app = appOr404(getRouterParam(event, 'slug'))
@@ -24,6 +37,7 @@ export default defineEventHandler((event) => {
     overlay: overlayView(app.slug, guide),
     canRemake: takeSaved(app.slug, guide),
     job: jobs.get(key(app.slug, guide)) ?? null,
+    live: liveView(app.slug, guide),
     series: (() => { const sr = seriesOf(app.slug, guide); return sr ? { id: sr.id, title: sr.title } : null })(),
   }
 })

@@ -27,6 +27,7 @@ export type Video = {
   job: { kind: string, state: string, steps: string[], error?: string, started?: number } | null
   overlay?: Overlay
   series?: { id: string, title: string } | null
+  live?: { t: number, note: string | null } | null
 }
 
 // The video a page shows, refreshed while the agent works on it.
@@ -35,7 +36,7 @@ export function useVideo() {
   const slug = String(route.params.slug)
   const guide = String(route.params.guide)
   const base = `/api/apps/${slug}/videos/${guide}`
-  const poll = usePoll<Video>(() => base, v => !v || v.job?.state === 'working')
+  const poll = usePoll<Video>(() => base, v => !v || v.job?.state === 'working', 1200, 6000)
   const frame = (id: string) => poll.data.value?.recorded?.lines.some(l => l.id === id) ? `${base}/frame/${id}.jpg?v=${poll.data.value.recorded.duration}` : null
   const lengths = computed(() => Object.fromEntries((poll.data.value?.recorded?.lines ?? []).map(l => [l.id, l.len])))
   // The script marks lines that click a control which can't be undone with "(one-way)" in its On screen cell.

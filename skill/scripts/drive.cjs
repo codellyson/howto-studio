@@ -71,11 +71,18 @@ async function openBrowser() {
   return { ctx, page, io, blocked, failed, copy };
 }
 
+// The studio shows the latest picture and the step it came from, so the person sees the take being built and checked.
+const live = async (b, line, step) => {
+  fs.writeFileSync(path.join(out, `${guide}-live.json`), JSON.stringify({ line: line || null, step: step || null }));
+  await b.page.screenshot({ path: path.join(out, `${guide}-live.jpg`), type: 'jpeg', quality: 70 }).catch(() => {});
+};
+
 // Everything saved so far, in take order. Stops at the first failure and says where.
 async function replay(b, take) {
   const texts = Object.fromEntries(lineIds());
   const run = async (where, step, context) => {
-    try { await steps.run(step, { ...b.io, context }); } catch (e) { throw new Error(`${where}: ${JSON.stringify(step)}: ${e.message}`); }
+    try { await steps.run(step, { ...b.io, context }); } catch (e) { await live(b, /^L\d+$/.test(where) ? where : null, step); throw new Error(`${where}: ${JSON.stringify(step)}: ${e.message}`); }
+    await live(b, where.replace(/^before /, ''), step);
   };
   for (const u of take.warm || []) await run('warm', { goto: u });
   await run('start', { goto: take.start || '/' });
@@ -84,6 +91,19 @@ async function replay(b, take) {
     for (const s of (take.lines || {})[id] || []) await run(id, s, texts[id]);
   }
 }
+
+// Targets that change between runs make a take that works today and fails tomorrow.
+const CHANGING = /\b(mon|tue|wed|thu|fri|sat|sun)\b|\b\d{1,2} (jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)|\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* \d{1,2}\b|\b\d{1,2}:\d{2}\b|\b\d{4}-\d{2}-\d{2}\b|\bago\b|^\s*\d+ \w+/i;
+const changing = (T) => {
+  if (!T || typeof T !== 'object') return null;
+  const v = [T.name, T.text, T.label].find((x) => typeof x === 'string' && !/^\/.*\/[a-z]*$/.test(x) && CHANGING.test(x));
+  return v || changing(T.in);
+};
+const changingNote = (step) => {
+  const k = ['click', 'hover', 'type', 'wait', 'scroll', 'paste', 'pick'].find((x) => step[x]);
+  const v = k && changing(step[k]);
+  return v ? `\nWARNING: "${v}" looks like a date, time or count that changes between runs, so this take may fail tomorrow. Target something stable, or a pattern of the stable part.` : '';
+};
 
 const emptyTake = () => ({ start: '/', warm: [], lines: {}, before: {} });
 const take = () => steps.readTake(project, guide) || emptyTake();
@@ -97,13 +117,15 @@ async function serve() {
   const b = await openBrowser();
   let ready = 'ok';
   try { await replay(b, take()); } catch (e) { ready = `the saved take stops at ${e.message}`; }
-  const answer = async (res, ok, text) => res.end(JSON.stringify({ ok, text: `${text}${writes(b)}\n\nPAGE (${b.page.url()}):\n${await steps.snapshot(b.page)}` }));
+  let last = { line: null, step: null };
+  const answer = async (res, ok, text) => { await live(b, last.line, last.step); return res.end(JSON.stringify({ ok, text: `${text}${writes(b)}\n\nPAGE (${b.page.url()}):\n${await steps.snapshot(b.page)}` })); };
   const server = http.createServer(async (req, res) => {
     let body = '';
     for await (const c of req) body += c;
     const q = JSON.parse(body || '{}');
     try {
       if (q.cmd === 'hello') return answer(res, ready === 'ok', ready === 'ok' ? 'Browser open; the saved take ran.' : ready);
+      if (q.cmd !== 'do' && q.cmd !== 'before') last = { line: null, step: null };
       if (q.cmd === 'look') return answer(res, true, 'The page now.');
       if (q.cmd === 'open') {
         await steps.run({ goto: q.path }, b.io);
@@ -113,6 +135,7 @@ async function serve() {
         return answer(res, true, `The take starts at ${q.path}.`);
       }
       if (q.cmd === 'do' || q.cmd === 'before') {
+        last = { line: q.line, step: q.step };
         const context = Object.fromEntries(lineIds())[q.line];
         if (!context) throw new Error(`no line ${q.line} in the script`);
         let fixed = null;
@@ -125,7 +148,7 @@ async function serve() {
         tk[key] = tk[key] || {};
         (tk[key][q.line] = tk[key][q.line] || []).push(step);
         steps.writeTake(project, guide, tk);
-        return answer(res, true, `Kept in ${q.line}${q.cmd === 'before' ? ' (before, off camera)' : ''}: ${JSON.stringify(step)}`);
+        return answer(res, true, `Kept in ${q.line}${q.cmd === 'before' ? ' (before, off camera)' : ''}: ${JSON.stringify(step)}${changingNote(step)}`);
       }
       if (q.cmd === 'stop') {
         res.end(JSON.stringify({ ok: true, text: 'Closed.' }));

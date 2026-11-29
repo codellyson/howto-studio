@@ -41,6 +41,8 @@ const working = computed(() => video.value?.job?.state === 'working')
 // One page for a video. Filming and watching are states of it: while a take is filmed the picture shows progress,
 // and once there is a video the picture is the player.
 const filming = computed(() => working.value && ['record', 'remake'].includes(video.value?.job?.kind ?? ''))
+// Demo data and filming drive a real browser; its latest picture shows behind the steps.
+const driving = computed(() => filming.value || (working.value && video.value?.job?.kind === 'fakes'))
 const player = ref<HTMLVideoElement>()
 const playing = ref('')
 const recorded = computed(() => video.value?.recorded?.lines ?? [])
@@ -244,7 +246,7 @@ const shotMeta = computed(() => {
       The script changed after filming.{{ video.firstChanged && view?.restyle ? ` Line ${video.firstChanged.replace(/^L/, '')} is the first change; the lines before it can stay.` : ' Record again to update the video.' }}
       <button v-if="video.firstChanged && view?.restyle" type="button" class="btn btn-secondary ml-auto h-7" @click="record(video.firstChanged)">Film from line {{ video.firstChanged.replace(/^L/, '') }}</button>
     </p>
-    <div v-else-if="working && !filming && video?.job && video.lines.length" class="border-b border-line px-4 py-2"><JobProgress compact :job="video.job" :stop-url="`${base}/stop`" @stopped="load" /></div>
+    <div v-else-if="working && !driving && video?.job && video.lines.length" class="border-b border-line px-4 py-2"><JobProgress compact :job="video.job" :stop-url="`${base}/stop`" @stopped="load" /></div>
     <p v-else-if="view?.stale" class="m-0 flex items-center gap-3 border-b border-line px-4 py-2 text-muted">The look or marks changed. The video still has the old ones.<button type="button" class="btn btn-secondary h-7" @click="restyle">Make the video again</button></p>
 
     <div class="flex min-h-0 flex-1">
@@ -294,8 +296,15 @@ const shotMeta = computed(() => {
       </div>
 
       <main class="flex min-w-0 flex-1 flex-col items-center justify-center gap-3 overflow-y-auto p-6">
-        <div v-if="filming" class="flex w-full max-w-[860px] flex-col gap-3" aria-live="polite">
-          <div class="frame unfilmed grid aspect-[1440/750] w-full place-items-center px-10">
+        <div v-if="driving" class="flex w-full max-w-[860px] flex-col gap-3" aria-live="polite">
+          <template v-if="video?.live">
+            <figure class="m-0 flex flex-col gap-1.5">
+              <img :src="`${base}/live?v=${video.live.t}`" alt="The app as the agent sees it now" class="frame block aspect-[1440/750] w-full object-cover object-top">
+              <figcaption v-if="video.live.note" class="meta text-center">{{ video.live.note }}</figcaption>
+            </figure>
+            <JobProgress v-if="video?.job" :job="video.job" :stop-url="`${base}/stop`" @stopped="load" />
+          </template>
+          <div v-else class="frame unfilmed grid aspect-[1440/750] w-full place-items-center px-10">
             <div class="w-full max-w-[480px] border border-line bg-page p-5">
               <JobProgress v-if="video?.job" :job="video.job" :stop-url="`${base}/stop`" @stopped="load" />
             </div>
