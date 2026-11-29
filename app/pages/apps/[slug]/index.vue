@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { PhCheck, PhCircleNotch, PhClock, PhGearSix, PhWarningCircle } from '@phosphor-icons/vue'
+import { PhCheck, PhCircleNotch, PhClock, PhWarningCircle } from '@phosphor-icons/vue'
 
 type Video = { guide: string, title: string, status: string, duration: number | null, cover: string | null }
 type App = { slug: string, name: string, summary?: object, videos: Video[], job: { state: string } | null }
@@ -7,6 +7,7 @@ type App = { slug: string, name: string, summary?: object, videos: Video[], job:
 const slug = String(useRoute().params.slug)
 const { data: app, error } = usePoll<App>(() => `/api/apps/${slug}`, a => !!a && (a.job?.state === 'working' || a.videos.some(v => v.status === 'writing' || v.status === 'planning' || v.status === 'preparing' || v.status === 'recording' || v.status === 'rendering')), 2000)
 const task = ref('')
+const layout = ref<'grid' | 'list'>('grid')
 const sending = ref(false)
 const problem = ref('')
 
@@ -39,14 +40,14 @@ async function importScript() {
 }
 
 const LABEL: Record<string, string> = { done: 'Up to date', changed: 'Script changed', draft: 'Not filmed yet', planning: 'Drafting outlines', preparing: 'Preparing demo data', outline: 'Pick an outline', writing: 'Writing the script', recording: 'Recording', rendering: 'Making it again', failed: 'Could not write the script' }
-const link = (v: Video) => v.status === 'done' ? `/apps/${slug}/v/${v.guide}/review` : v.status === 'recording' ? `/apps/${slug}/v/${v.guide}/record` : `/apps/${slug}/v/${v.guide}`
+const link = (v: Video) => `/apps/${slug}/v/${v.guide}`
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 </script>
 
 <template>
   <div class="flex min-h-screen flex-col">
-    <TopBar :crumbs="[{ label: 'Your apps', to: '/' }, { label: app?.name ?? '' }]">
-      <NuxtLink :to="`/settings?app=${slug}`" aria-label="Settings" class="btn btn-plain btn-icon"><PhGearSix :size="20" /></NuxtLink>
+    <TopBar :crumbs="[{ label: app?.name ?? '' }]">
+      <MoreMenu :items="[{ label: 'Settings', run: () => navigateTo(`/settings?app=${slug}`) }]" />
     </TopBar>
 
     <main class="mx-auto flex w-full max-w-[1180px] flex-1 flex-col gap-8 px-8 pt-10 pb-12 max-sm:px-4">
@@ -81,11 +82,19 @@ const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).
         <span class="text-[13px] text-muted">Describe one task above and a script is written from the code.</span>
       </div>
 
-      <section v-else-if="app" class="grid grid-cols-3 gap-6 max-lg:grid-cols-2 max-sm:grid-cols-1">
-        <NuxtLink v-for="(v, i) in app.videos" :key="v.guide" :to="link(v)" class="land flex flex-col gap-2.5 no-underline" :style="{ animationDelay: `${i * 60}ms` }">
-          <img v-if="v.cover" :src="`/api/apps/${slug}/videos/${v.guide}/frame/${v.cover}.jpg`" alt="" class="frame block aspect-[1440/750] w-full object-cover">
-          <span v-else class="frame unfilmed grid aspect-[1440/750] place-items-center text-muted">{{ LABEL[v.status] }}</span>
-          <span class="flex items-center gap-2">
+      <div v-if="app?.videos.length" class="-mb-4 flex items-center justify-between">
+        <span class="meta">{{ app.videos.length }} {{ app.videos.length === 1 ? 'video' : 'videos' }}</span>
+        <LayoutToggle v-model="layout" store="videos-layout" />
+      </div>
+
+      <section v-if="app?.videos.length" :class="layout === 'grid' ? 'grid grid-cols-3 gap-6 max-lg:grid-cols-2 max-sm:grid-cols-1' : 'flex flex-col border-t border-line'">
+        <NuxtLink
+          v-for="(v, i) in app.videos" :key="v.guide" :to="link(v)" class="land flex no-underline" :style="{ animationDelay: `${i * 60}ms` }"
+          :class="layout === 'grid' ? 'flex-col gap-2.5' : 'items-center gap-4 border-b border-line py-2.5 hover:bg-hover'"
+        >
+          <img v-if="v.cover" :src="`/api/apps/${slug}/videos/${v.guide}/frame/${v.cover}.jpg`" alt="" class="frame block aspect-[1440/750] object-cover" :class="layout === 'grid' ? 'w-full' : 'w-[120px] flex-none'">
+          <span v-else class="frame unfilmed grid aspect-[1440/750] place-items-center text-muted" :class="layout === 'list' ? 'w-[120px] flex-none' : ''"><template v-if="layout === 'grid'">{{ LABEL[v.status] }}</template></span>
+          <span class="flex min-w-0 flex-1 items-center gap-2" :class="layout === 'list' ? 'pr-2' : ''">
             <span class="min-w-0 flex-1 truncate font-medium">{{ v.title }}</span>
             <span class="meta inline-flex flex-none items-center gap-1.5 whitespace-nowrap" :class="{ 'text-rec': v.status === 'failed' }" :aria-label="LABEL[v.status]">
               <PhCheck v-if="v.status === 'done'" :size="15" />

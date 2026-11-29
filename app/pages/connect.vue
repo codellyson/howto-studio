@@ -62,7 +62,7 @@ const oneWay = computed(() => s.value?.saves.filter(x => x.oneWay).length ?? 0)
 
 <template>
   <div class="flex min-h-screen flex-col">
-    <TopBar :crumbs="[{ label: 'Your apps', to: '/' }, { label: 'Connect an app' }]" />
+    <TopBar :crumbs="[{ label: 'Connect an app' }]" />
     <main class="mx-auto flex w-full max-w-[620px] flex-1 flex-col gap-6 px-6 py-12">
       <div class="flex flex-col gap-2">
         <h1 class="m-0 font-serif text-[30px] leading-[1.15] font-medium tracking-[-0.01em]">{{ app ? `Connect ${app.name}` : 'Connect an app' }}</h1>

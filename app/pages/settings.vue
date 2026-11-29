@@ -110,7 +110,7 @@ async function remove() {
 
 <template>
   <div class="flex min-h-screen flex-col">
-    <TopBar :crumbs="[{ label: 'Your apps', to: '/' }, { label: 'Settings' }]" />
+    <TopBar :crumbs="[...(current ? [{ label: current.name, to: `/apps/${current.slug}` }] : []), { label: 'Settings' }]" />
     <div class="mx-auto flex w-full max-w-[980px] flex-1 flex-wrap items-start gap-12 px-8 py-12 max-sm:px-4">
       <nav aria-label="Apps" class="flex max-w-[180px] flex-[1_1_160px] flex-col gap-0.5">
         <NuxtLink
