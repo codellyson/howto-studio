@@ -24,5 +24,6 @@ export default defineEventHandler((event) => {
     overlay: overlayView(app.slug, guide),
     canRemake: takeSaved(app.slug, guide),
     job: jobs.get(key(app.slug, guide)) ?? null,
+    series: (() => { const sr = seriesOf(app.slug, guide); return sr ? { id: sr.id, title: sr.title } : null })(),
   }
 })

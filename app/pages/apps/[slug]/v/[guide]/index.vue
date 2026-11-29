@@ -222,7 +222,7 @@ const shotMeta = computed(() => {
 
 <template>
   <div class="flex h-screen min-h-[640px] flex-col overflow-hidden">
-    <TopBar :crumbs="[{ label: video?.app.name ?? '', to: `/apps/${slug}` }, { label: video?.title ?? '' }]">
+    <TopBar :crumbs="[{ label: video?.app.name ?? '', to: `/apps/${slug}` }, ...(video?.series ? [{ label: video.series.title, to: `/apps/${slug}/s/${video.series.id}` }] : []), { label: video?.title ?? '' }]">
       <span v-if="filming" class="meta flex items-center gap-1.5 max-md:hidden"><span class="rec-dot pulse" />{{ video?.job?.kind === 'remake' ? 'Remaking' : 'Filming' }}</span>
       <MoreMenu :items="menu" />
       <button v-if="filming" type="button" class="btn btn-secondary" @click="stop">Stop</button>

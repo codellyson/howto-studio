@@ -26,6 +26,7 @@ export type Video = {
   outline: { task: string, clear: boolean, angles: { title: string, who: string, after: string, steps: string[] }[], chosen: object | null } | null
   job: { kind: string, state: string, steps: string[], error?: string, started?: number } | null
   overlay?: Overlay
+  series?: { id: string, title: string } | null
 }
 
 // The video a page shows, refreshed while the agent works on it.

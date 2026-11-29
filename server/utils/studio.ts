@@ -405,7 +405,7 @@ export function runClaude(k: string, kind: Job['kind'], prompt: string | (() => 
     args.push('--allowedTools', ...(opts.tools ?? (opts.readOnly ? ['Read', 'Glob', 'Grep'] : TOOLS)))
     if (opts.readOnly) args.push('--disallowedTools', ...(opts.tools ? ['Edit', 'Write'] : ['Bash', 'Edit', 'Write']))
     // Extended thinking made a script take 274 s instead of 164 s with scripts as good; filming keeps it.
-    const thinking = kind === 'record' || kind === 'fakes' ? {} : { MAX_THINKING_TOKENS: '0' }
+    const thinking = kind === 'record' ? {} : { MAX_THINKING_TOKENS: '0' }
     const child = spawn('claude', args, { cwd: opts.cwd, env: { ...process.env, ...thinking, ...opts.env, HOWTO_STUDIO_CHILD: '1' }, detached: true })
     job.pid = child.pid
     jobs.save(k, job)

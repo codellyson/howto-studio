@@ -136,6 +136,40 @@ Each angle:
   })
 }
 
+const SERIES_SCHEMA = {
+  type: 'object',
+  required: ['title', 'who', 'episodes'],
+  properties: {
+    title: { type: 'string' },
+    who: { type: 'string' },
+    episodes: { type: 'array', minItems: 2, maxItems: 8, items: { type: 'object', required: ['title', 'after', 'steps'], properties: { title: { type: 'string' }, after: { type: 'string' }, steps: { type: 'array', minItems: 3, maxItems: 12, items: { type: 'string' } } } } },
+  },
+}
+
+// A series: one request planned as several short videos, watched in order, each one task.
+export function startSeriesOutline(app: AppConfig, id: string, task: string) {
+  const s = app.summary
+  const prompt = `Someone wants a short series of narrated how-to videos of ${app.name}, ${app.repo ? 'the web app in this repository' : `the web app at ${app.site}`}. Their request: "${task}"
+${s ? `Pages: ${s.pages.join(', ')}. Sign-in: ${s.signIn}.` : ''}
+${isLive(app) ? `${liveFirst(app)} Run nothing else.` : 'Read the code (do not run anything).'} Then plan the series. Each video shows one task, 30 to 60 seconds, for someone who is not technical; together they cover the request, in the order a person would watch them.
+- title: the series' name, a few words ("Getting started").
+- who: who watches, in a few words ("a new user").
+- episodes: 2 to 8 videos, in watching order, each one task. Leave out tasks the request doesn't need; a short series beats a long one.
+  - title: the video's name, starting with a verb where it can ("Add your first product").
+  - after: what they can do after watching, in one short sentence.
+  - steps: what happens on screen, one short line each, 4 to 10 lines, in the app's own words${isLive(app) ? ' as the live pages show them' : ''}. The first step already does something. A video may assume the ones before it were watched, but starts on its own page. The last step shows the result.`
+  return runClaude(key(app.slug, `s-${id}`), 'plan', prompt, {
+    cwd: app.repo || appDir(app.slug), schema: SERIES_SCHEMA, readOnly: true,
+    ...(isLive(app) ? { env: guideEnv(app), tools: ['Read', 'Glob', 'Grep', 'Bash(node:*)'] } : {}),
+    onDone: (out) => {
+      const episodes = (Array.isArray(out?.episodes) ? out.episodes : []).filter((e: any) => e?.title && Array.isArray(e.steps) && e.steps.length)
+      if (episodes.length < 2) throw new Error('No series was planned')
+      const sr = readSeries(app.slug, id)!
+      writeSeries(app.slug, { ...sr, title: String(out.title || sr.title).slice(0, 80), who: String(out.who || '').slice(0, 80), state: 'outline', episodes: episodes.slice(0, 8).map((e: any) => ({ title: String(e.title).slice(0, 120), after: String(e.after ?? '').slice(0, 200), steps: e.steps.map(String).slice(0, 12), on: true })) })
+    },
+  })
+}
+
 // The approved outline, as the request the script is written from.
 export function outlineTask(o: Outline) {
   const a = o.chosen!
@@ -180,7 +214,7 @@ Fix what it flags. If a flag is wrong for this video, keep the line and say why 
 Your final message is shown to the person: one or two plain sentences, no "I" or "we", no praise. If you could not finish, say where it stopped and why.`
 }
 
-export function startScript(app: AppConfig, guide: string, task: string) {
+export function startScript(app: AppConfig, guide: string, task: string, opts: { fakes?: boolean } = {}) {
   const prompt = `${scriptBrief(app, guide)}
 
 Task for this video: ${task}
@@ -191,7 +225,8 @@ Write the script. Then write the notes: the saves this video makes, which are on
     onDone: () => {
       if (!readScript(app.slug, guide).lines.length) throw new Error('No script was written')
       // The demo data is prepared straight after, while the person reads the script.
-      if (app.fakeSaves) setTimeout(() => { try { startFakes(readApp(app.slug), guide) } catch {} }, 1500)
+      // A series prepares it just before filming instead, one video at a time, since takes.cjs is shared.
+      if (app.fakeSaves && opts.fakes !== false) setTimeout(() => { try { startFakes(readApp(app.slug), guide) } catch {} }, 1500)
     },
   })
 }
@@ -202,9 +237,9 @@ export function startFakes(app: AppConfig, guide: string, then?: () => void) {
   const dir = appDir(app.slug)
   const prompt = `${shared(app, guide)}
 
-Prepare the invented data this video needs, before anyone films it. Do not build the take and do not film.
+Prepare the invented data this video needs, before anyone films it. Do not build the take, do not write this video's steps anywhere and do not film: filming does that next, so stop after step 4.
 1. Read ${dir}/scripts/${guide}/script.md and its notes.md, and ${dir}/takes.cjs. takes.cjs holds what the whole app needs: site, blockWrites and hooks; hooks.setup answers the app's requests with invented data (often from a fixtures file). If takes.cjs has no hooks yet, write them now, following "Build the take live" and "Write the takes from the repository" in section 4 of the skill.
-2. ${isLive(app) ? `List every request the pages in this video make (reads) and every save its steps make from the live pages themselves: open them with drive.cjs (step 3), which prints REQUESTS NOT ANSWERED and BLOCKED WRITES. ${app.repo ? "Search the code only for what a save must return when the page doesn't show it." : 'There is no code: shape each answer like the real reads the page makes, and a save answer like the record it changes.'}` : `From the app's code, list every request the pages in this video make (reads) and every save its steps make.`} For each one hooks.setup does not answer yet, add an answer that tells this video's story with the same invented people and records the app already uses. A save must return what the client expects and change the state the next reads show (a card that moves, a status that changes). Keep other videos working.
+2. ${isLive(app) ? `List every request the pages in this video make (reads) and every save its steps make from the live pages themselves: open them with drive.cjs (step 3), which prints REQUESTS NOT ANSWERED and BLOCKED WRITES. ${app.repo ? "Search the code only for what a save must return when the page doesn't show it." : 'There is no code: shape each answer like the real reads drive.cjs prints, and a save answer like the record it changes. Never download, search or read the site\'s JavaScript bundles; the printed reads are all you need.'}` : `From the app's code, list every request the pages in this video make (reads) and every save its steps make.`} For each one hooks.setup does not answer yet, add an answer that tells this video's story with the same invented people and records the app already uses. A save must return what the client expects and change the state the next reads show (a card that moves, a status that changes). Keep other videos working.
 3. Check the reads: run node ${SKILL}/scripts/drive.cjs ${dir} ${guide} start, then open each page the video shows (drive.cjs open /path). Each answer lists REQUESTS NOT ANSWERED; fix hooks until none are left for this video's pages. Then drive.cjs stop.
 4. Write what you faked, briefly, at the end of ${dir}/scripts/${guide}/notes.md under "## Faked data".`
   return runClaude(key(app.slug, guide), 'fakes', prompt, {
